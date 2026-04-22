@@ -32,9 +32,108 @@ namespace MailVerifier.Web.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("JobId");
+                    b.HasIndex("JobId", "EmailAddress");
 
                     b.ToTable("JobEmails");
+                });
+
+            modelBuilder.Entity("MailVerifier.Web.Models.SoftFailureEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecipientId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Response")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UploadBatchId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientId");
+
+                    b.HasIndex("RecordedAt");
+
+                    b.HasIndex("UploadBatchId");
+
+                    b.HasIndex("RecipientId", "RecordedAt");
+
+                    b.ToTable("SoftFailureEvents");
+                });
+
+            modelBuilder.Entity("MailVerifier.Web.Models.SoftFailureRecipient", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EmailAddress")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmailAddress")
+                        .IsUnique();
+
+                    b.HasIndex("LastSeenAt");
+
+                    b.ToTable("SoftFailureRecipients");
+                });
+
+            modelBuilder.Entity("MailVerifier.Web.Models.SoftFailureUploadBatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("FailureRowsRecorded")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecipientRemovals")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SuccessRowsApplied")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TotalRows")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UploadedByName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UploadedByUser")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UploadedAt");
+
+                    b.ToTable("SoftFailureUploadBatches");
                 });
 
             modelBuilder.Entity("MailVerifier.Web.Models.VerificationJob", b =>
@@ -97,6 +196,9 @@ namespace MailVerifier.Web.Migrations
                     b.Property<bool>("HasMxRecords")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsPotentialSoftFailure")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsRetested")
                         .HasColumnType("INTEGER");
 
@@ -119,12 +221,18 @@ namespace MailVerifier.Web.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SoftFailureNote")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("VerifiedAt")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("JobId");
+                    b.HasIndex("EmailAddress");
+
+                    b.HasIndex("JobId", "EmailAddress")
+                        .IsUnique();
 
                     b.ToTable("VerificationResults");
                 });
@@ -140,6 +248,25 @@ namespace MailVerifier.Web.Migrations
                     b.Navigation("Job");
                 });
 
+            modelBuilder.Entity("MailVerifier.Web.Models.SoftFailureEvent", b =>
+                {
+                    b.HasOne("MailVerifier.Web.Models.SoftFailureRecipient", "Recipient")
+                        .WithMany("Events")
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MailVerifier.Web.Models.SoftFailureUploadBatch", "UploadBatch")
+                        .WithMany("Events")
+                        .HasForeignKey("UploadBatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Recipient");
+
+                    b.Navigation("UploadBatch");
+                });
+
             modelBuilder.Entity("MailVerifier.Web.Models.VerificationResult", b =>
                 {
                     b.HasOne("MailVerifier.Web.Models.VerificationJob", "Job")
@@ -149,6 +276,16 @@ namespace MailVerifier.Web.Migrations
                         .IsRequired();
 
                     b.Navigation("Job");
+                });
+
+            modelBuilder.Entity("MailVerifier.Web.Models.SoftFailureRecipient", b =>
+                {
+                    b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("MailVerifier.Web.Models.SoftFailureUploadBatch", b =>
+                {
+                    b.Navigation("Events");
                 });
 
             modelBuilder.Entity("MailVerifier.Web.Models.VerificationJob", b =>
