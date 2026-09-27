@@ -213,6 +213,9 @@ namespace MailVerifier.Web.Migrations
                     b.Property<bool>("HasMxRecords")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsCatchAll")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsPotentialSoftFailure")
                         .HasColumnType("boolean");
 
@@ -234,6 +237,9 @@ namespace MailVerifier.Web.Migrations
                     b.Property<bool?>("OriginalMailboxExists")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("PendingRetest")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("SmtpLog")
                         .IsRequired()
                         .HasColumnType("text");
@@ -250,6 +256,8 @@ namespace MailVerifier.Web.Migrations
 
                     b.HasIndex("JobId", "EmailAddress")
                         .IsUnique();
+
+                    b.HasIndex("JobId", "VerifiedAt");
 
                     b.ToTable("VerificationResults");
                 });
