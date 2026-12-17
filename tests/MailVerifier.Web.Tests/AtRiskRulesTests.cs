@@ -30,6 +30,12 @@ public class AtRiskRulesTests
     [InlineData("qazwsx88@example.com", "Keyboard mash (qazwsx)")]
     [InlineData("poiuyt@example.com", "Keyboard mash (poiuy)")]
     [InlineData("xxxx@example.com", "Keyboard mash (xxxx)")]
+    [InlineData("www.sample.com@example.com", "Scraped address (website in name)")]
+    [InlineData("www.1234567.com@example.com", "Scraped address (website in name)")]
+    [InlineData("www.1234567@example.com", "Scraped address (website in name)")]
+    [InlineData("WWW_shop@example.com", "Scraped address (website in name)")]
+    [InlineData("shop.net.cn@example.com", "Scraped address (website in name)")]
+    [InlineData("www.sample.info@example.com", "Scraped address (website in name)")]
     public void Flags_risky_addresses(string email, string expectedReason)
     {
         Assert.Contains(expectedReason, AtRiskRules.GetAddressReasons(email));
@@ -55,7 +61,12 @@ public class AtRiskRulesTests
     [InlineData("hjkl1234@example.com")]          // four-letter run, also pinyin initials
     [InlineData("someone@live.com")]
     [InlineData("someone@notyahoo.cn")]
-    [InlineData("someone@vip.tom.com")]      // paid TOM mail is still live
+    [InlineData("someone@vip.tom.com")]
+    [InlineData("wwwabc@example.com")]            // pinyin, no www. prefix
+    [InlineData("ab.cn@example.com")]             // .cn left out on purpose
+    [InlineData("abcnet@example.com")]
+    [InlineData("comet.fan@example.com")]
+    [InlineData("john.comer@example.com")]      // paid TOM mail is still live
     public void Leaves_ordinary_addresses_alone(string email)
     {
         Assert.Empty(AtRiskRules.GetAddressReasons(email));

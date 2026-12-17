@@ -28,6 +28,7 @@ A verified address is flagged "at risk" when any of these applies. The job page 
 - Role mailbox: the whole local part is a role name (abuse, info, postmaster, noreply, test, ...).
 - Trap or role name inside the local part (abuse, spam, honeypot, postmaster, noreply, ...). Short names (trap, nobody, bounce) only match as a separate word, so `strapline` passes.
 - "test" in the local part, except in ordinary words (latest, contest, protest, greatest, testimony, ...).
+- Scraped address: the local part is a web address (starts `www.`, or has `.com`, `.net`, `.org`, `.info` or `.biz` as a part).
 - Keyboard mash: asdf, qwer, zxcv, qazwsx, five keys in a row on one keyboard row, or one letter four times running.
 
 | Setting | Purpose |
