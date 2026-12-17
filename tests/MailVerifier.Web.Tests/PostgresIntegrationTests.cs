@@ -161,6 +161,14 @@ public class PostgresIntegrationTests(PostgresFixture postgres) : IClassFixture<
         var bigCsv = "email\n" + string.Join("\n", Enumerable.Range(0, 200).Select(i => $"user{i}@slow.test"));
         var slowJob = await UploadAsync(client, token, bigCsv);
         await WaitForStatusAsync(client, slowJob, JobStatus.Processing);
+        // Let a first batch of results land, so the stopped job has something to resume from.
+        for (var i = 0; i < 150; i++)
+        {
+            var p = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{slowJob}/progress");
+            if (p.GetProperty("processedEmails").GetInt32() > 0)
+                break;
+            await Task.Delay(200);
+        }
         var (stopClient, stopToken) = await ClientWithAntiforgeryAsync(factory, $"/Jobs/Details/{slowJob}");
         await stopClient.PostAsync($"/Jobs/Details/{slowJob}?handler=StopJob",
             new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = stopToken }));
@@ -172,6 +180,20 @@ public class PostgresIntegrationTests(PostgresFixture postgres) : IClassFixture<
         Assert.Equal(JobStatus.Stopped, stopped.Status);
         var persisted = await db.VerificationResults.CountAsync(r => r.JobId == slowJob);
         Assert.True(persisted < 200, $"expected stop to halt processing, but {persisted} results were stored");
+
+        // Resume: the stopped job offers Resume, keeps its results and verifies only the addresses without one.
+        Assert.True(persisted > 0, "expected some results before the stop");
+        Assert.Contains("handler=ResumeJob", await stopClient.GetStringAsync($"/Jobs/Details/{slowJob}"));
+        smtp.RcptReply = a => a.StartsWith("mv-probe") ? "550 no" : "250 OK";
+        while (smtp.RcptCommands.TryDequeue(out _)) { }
+        var resume = await stopClient.PostAsync($"/Jobs/Details/{slowJob}?handler=ResumeJob",
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = stopToken }));
+        Assert.Equal(HttpStatusCode.Redirect, resume.StatusCode);
+
+        var resumed = await WaitForStatusAsync(client, slowJob, JobStatus.Completed);
+        Assert.Equal(200, resumed.GetProperty("processedEmails").GetInt32());
+        Assert.Equal(200, await db.VerificationResults.CountAsync(r => r.JobId == slowJob));
+        Assert.Equal(200 - persisted, smtp.RcptCommands.Count(a => !a.StartsWith("mv-probe")));
 
         // Pages render; admin pages are closed to non-admins by the Admin policy.
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Jobs")).StatusCode);

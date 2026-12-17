@@ -31,6 +31,22 @@ public class VerificationQueueService : BackgroundService
         _logger.LogInformation("Job {JobId} enqueued for verification", jobId);
     }
 
+    /// <summary>
+    /// Queues a stopped or failed job again. Only addresses without a result are verified, so finished work is
+    /// kept. Returns false if the job isn't in a resumable state. The caller checks the user's access.
+    /// </summary>
+    public async Task<bool> TryResumeAsync(AppDbContext db, int jobId)
+    {
+        var resumed = await db.VerificationJobs
+            .Where(j => j.Id == jobId && (j.Status == JobStatus.Stopped || j.Status == JobStatus.Failed))
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, JobStatus.Pending));
+        if (resumed == 0)
+            return false;
+
+        EnqueueJob(jobId);
+        return true;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation("VerificationQueueService started");

@@ -89,6 +89,15 @@
                                             Generate SQL
                                         </a>
                                     }
+                                    @if (JobStatus.CanResume(job.Status) && job.ResultCount > 0 && job.ResultCount < job.TotalEmails)
+                                    {
+                                        <form method="post" asp-page-handler="ResumeJob" style="display: inline;">
+                                            <input type="hidden" name="id" value="@job.Id" />
+                                            <button type="submit" class="btn btn-outline-primary" onclick="return confirm('Resume Job #@job.Id? Addresses that already have a result are skipped.');">
+                                                <i class="bi bi-play-fill"></i> Resume
+                                            </button>
+                                        </form>
+                                    }
                                     @if (job.ResultCount == 0)
                                     {
                                         <form method="post" asp-page-handler="RestartJob" style="display: inline;">

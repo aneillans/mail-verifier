@@ -174,6 +174,20 @@ public class JobDetailsModel : PageModel
         return RedirectToPage(new { id });
     }
 
+    public async Task<IActionResult> OnPostResumeJobAsync(int id)
+    {
+        Job = await FindJobAsync(id, tracked: false);
+        if (Job == null)
+            return NotFound();
+
+        if (await _queueService.TryResumeAsync(_db, id))
+            TempData["SuccessMessage"] = "Job resumed. Addresses that already have a result are skipped.";
+        else
+            TempData["InfoMessage"] = $"Cannot resume a job with status '{Job.Status}'.";
+
+        return RedirectToPage(new { id });
+    }
+
     public async Task<IActionResult> OnPostDeleteResultsAsync(int id)
     {
         Job = await FindJobAsync(id, tracked: false);

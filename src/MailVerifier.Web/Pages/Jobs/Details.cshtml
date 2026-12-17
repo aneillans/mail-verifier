@@ -127,6 +127,20 @@
                 <a asp-page="/Jobs/SqlScript" asp-route-id="@Model.Job.Id" class="btn btn-outline-success">
                     <i class="bi bi-code-slash me-2"></i>Generate SQL
                 </a>
+            }
+            @* Rerun and delete work on any job that isn't queued or running, including stopped and failed ones. *@
+            @if (!isLive)
+            {
+                @if (JobStatus.CanResume(Model.Job.Status) && Model.Results.Count > 0 && Model.Results.Count < Model.Job.TotalEmails)
+                {
+                    <form method="post" style="display:inline-block;">
+                        <button type="submit" asp-page-handler="ResumeJob" asp-route-id="@Model.Job.Id"
+                                class="btn btn-outline-primary"
+                                onclick="return confirm('Resume this job? The @(Model.Job.TotalEmails - Model.Results.Count) address(es) without a result will be verified.');">
+                            <i class="bi bi-play-fill me-2"></i>Resume Job
+                        </button>
+                    </form>
+                }
                 @if (timedOutCount > 0)
                 {
                     <form method="post" style="display:inline-block;">
