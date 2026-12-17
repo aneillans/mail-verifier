@@ -169,7 +169,7 @@
                         <th>MX Records</th>
                         <th>Mailbox Exists</th>
                         <th>Status</th>
-                        <th>At Risk List Signal</th>
+                        <th>At Risk Reason</th>
                         <th>Error</th>
                         <th>Verified At</th>
                         <th>SMTP Log</th>
@@ -274,13 +274,9 @@
                                 {
                                     <span class="badge bg-info">🔄 Retested</span>
                                 }
-                                else if (result.IsPotentialSoftFailure)
-                                {
-                                    <span class="badge bg-warning text-dark">⚠ At risk (list match)</span>
-                                }
                                 else if (result.IsAtRisk)
                                 {
-                                    <span class="badge bg-warning text-dark">⚠ At risk@(result.IsCatchAll ? " (catch-all)" : "")</span>
+                                    <span class="badge bg-warning text-dark">⚠ At risk</span>
                                 }
                                 else if (result.IsVerified)
                                 {
@@ -304,17 +300,17 @@
                                 }
                             </td>
                             <td>
-                                @if (result.IsPotentialSoftFailure)
+                                @{ var reasons = result.AtRiskReasons; }
+                                @if (reasons.Count == 0)
                                 {
-                                    <span class="badge bg-warning text-dark">Match</span>
-                                    @if (!string.IsNullOrWhiteSpace(result.SoftFailureNote))
-                                    {
-                                        <div class="small text-muted mt-1">@result.SoftFailureNote</div>
-                                    }
+                                    <span class="text-muted small">—</span>
                                 }
                                 else
                                 {
-                                    <span class="text-muted small">—</span>
+                                    @foreach (var reason in reasons)
+                                    {
+                                        <div class="small @(result.IsAtRisk ? "text-warning-emphasis fw-semibold" : "text-muted")">@reason</div>
+                                    }
                                 }
                             </td>
                             <td>
@@ -402,11 +398,8 @@
             if (r.pendingRetest) {
                 return '<span class="badge bg-info">🔄 Retesting</span>';
             }
-            if (r.isPotentialSoftFailure) {
-                return '<span class="badge bg-warning text-dark">⚠ At risk (list match)</span>';
-            }
             if (r.isAtRisk) {
-                return '<span class="badge bg-warning text-dark">⚠ At risk' + (r.isCatchAll ? ' (catch-all)' : '') + '</span>';
+                return '<span class="badge bg-warning text-dark">⚠ At risk</span>';
             }
             if (r.isVerified) {
                 return '<span class="badge bg-success">✓ Verified</span>';
@@ -424,8 +417,9 @@
         }
 
         function rowHtml(r) {
-            const softFailure = r.isPotentialSoftFailure
-                ? '<span class="badge bg-warning text-dark">Match</span>' + (r.softFailureNote ? '<div class="small text-muted mt-1">' + escHtml(r.softFailureNote) + '</div>' : '')
+            const reasonClass = r.isAtRisk ? 'text-warning-emphasis fw-semibold' : 'text-muted';
+            const reasons = (r.atRiskReasons || []).length > 0
+                ? r.atRiskReasons.map(function (x) { return '<div class="small ' + reasonClass + '">' + escHtml(x) + '</div>'; }).join('')
                 : '<span class="text-muted small">—</span>';
             const logButton = r.hasLog
                 ? '<button class="btn btn-sm btn-outline-secondary" type="button" data-log-url="/api/jobs/' + jobId + '/results/' + r.id + '/log">Show Log</button>'
@@ -436,7 +430,7 @@
                 <td>${badge(r.hasMxRecords)}</td>
                 <td>${mailboxBadge(r)}</td>
                 <td>${statusBadge(r)}</td>
-                <td>${softFailure}</td>
+                <td>${reasons}</td>
                 <td>${r.errorMessage ? '<span class="text-danger small">' + escHtml(r.errorMessage) + '</span>' : ''}</td>
                 <td class="small">${escHtml(r.verifiedAt)}</td>
                 <td>${logButton}</td>`;
