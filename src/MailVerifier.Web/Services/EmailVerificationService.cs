@@ -179,26 +179,66 @@ public class EmailVerificationService
                 }
 
                 var sessionClosedByServer = false;
-                foreach (var recipient in recipients)
+                var transactionOpen = true;
+                var transaction = (IReadOnlyList<Recipient>)recipients;
+                while (transaction.Count > 0 && !sessionClosedByServer)
                 {
-                    // Sending RCPT TO to the recipient's MX is the core probe of mailbox existence.
-                    // lgtm[cs/exposure-of-sensitive-information]
-                    var reply = await SendLoggedAsync(connection, $"RCPT TO:<{recipient.Email}>", perRecipientLog[recipient.Email], ct);
-                    if (reply.Code == 421)
+                    // Recipients the server won't add to this transaction (452 4.5.3) go into a fresh one.
+                    var deferred = new List<(Recipient Recipient, SmtpReply Reply)>();
+                    var progressed = false;
+                    foreach (var recipient in transaction)
                     {
-                        // The server is closing the session; this and the remaining recipients get a new one.
-                        sessionClosedByServer = true;
+                        // Sending RCPT TO to the recipient's MX is the core probe of mailbox existence.
+                        // lgtm[cs/exposure-of-sensitive-information]
+                        var reply = await SendLoggedAsync(connection, $"RCPT TO:<{recipient.Email}>", perRecipientLog[recipient.Email], ct);
+                        if (reply.Code == 421)
+                        {
+                            // The server is closing the session; this and the remaining recipients get a new one.
+                            sessionClosedByServer = true;
+                            break;
+                        }
+
+                        if (IsTransactionSplitReply(reply))
+                        {
+                            deferred.Add((recipient, reply));
+                            continue;
+                        }
+
+                        var result = NewResult(recipient.Email, domainExists: true, hasMx: true);
+                        result.FirstTestedAt = DateTime.UtcNow;
+                        ApplyRcptReply(result, reply);
+                        results[recipient.Email] = result;
+                        progressed = true;
+                        probed++;
+                    }
+
+                    if (sessionClosedByServer || deferred.Count == 0)
+                        break;
+
+                    // A fresh transaction that still refuses its first recipient makes no progress: stop there.
+                    var deferredRecipients = deferred.Select(d => d.Recipient).ToList();
+                    if (progressed)
+                        transactionOpen = await StartNewTransactionAsync(connection, deferredRecipients, perRecipientLog, ct);
+
+                    if (!progressed || !transactionOpen)
+                    {
+                        // Keep the server's own 452 reply: the address stays retryable, as before.
+                        foreach (var (recipient, reply) in deferred)
+                        {
+                            var result = NewResult(recipient.Email, domainExists: true, hasMx: true);
+                            result.FirstTestedAt = DateTime.UtcNow;
+                            ApplyRcptReply(result, reply);
+                            results[recipient.Email] = result;
+                            probed++;
+                        }
                         break;
                     }
 
-                    var result = NewResult(recipient.Email, domainExists: true, hasMx: true);
-                    result.FirstTestedAt = DateTime.UtcNow;
-                    ApplyRcptReply(result, reply);
-                    results[recipient.Email] = result;
-                    probed++;
+                    transaction = deferredRecipients;
                 }
 
-                if (!sessionClosedByServer && _options.CatchAllDetection)
+                // The catch-all probe needs an open transaction; after a failed RSET/MAIL FROM its reply means nothing.
+                if (!sessionClosedByServer && transactionOpen && _options.CatchAllDetection)
                     await DetectCatchAllAsync(connection, recipients, results, perRecipientLog, ct);
 
                 await QuitAsync(connection, footer, ct);
@@ -300,6 +340,33 @@ public class EmailVerificationService
                 results[recipient.Email].IsCatchAll = isCatchAll == true;
             }
         }
+    }
+
+    /// <summary>
+    /// 452 4.5.3 refuses the recipient for this transaction only, not the mailbox: Exchange Online sends it when
+    /// recipients are homed in different regions ("Recipients belong to multiple regions"), and other servers
+    /// when a transaction has too many recipients. The recipient can be retried in a new transaction.
+    /// </summary>
+    internal static bool IsTransactionSplitReply(SmtpReply reply) =>
+        reply.Code == 452 && reply.Text.Contains("4.5.3", StringComparison.Ordinal);
+
+    /// <summary>RSET and a new MAIL FROM, logged for each recipient that moves into the new transaction.</summary>
+    private async Task<bool> StartNewTransactionAsync(
+        SmtpConnection connection,
+        List<Recipient> recipients,
+        Dictionary<string, StringBuilder> logs,
+        CancellationToken ct)
+    {
+        var log = new StringBuilder();
+        log.AppendLine("~~ Retrying in a new transaction (452 4.5.3)");
+        var rset = await SendLoggedAsync(connection, "RSET", log, ct);
+        var ok = rset.Code == 250;
+        if (ok)
+            ok = (await SendLoggedAsync(connection, $"MAIL FROM:<{_options.EffectiveMailFromAddress}>", log, ct)).Code == 250;
+
+        foreach (var recipient in recipients)
+            logs[recipient.Email].Append(log);
+        return ok;
     }
 
     internal static void ApplyRcptReply(VerificationResult result, SmtpReply reply)

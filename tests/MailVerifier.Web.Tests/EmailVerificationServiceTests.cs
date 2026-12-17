@@ -73,6 +73,58 @@ public class EmailVerificationServiceTests
     }
 
     [Fact]
+    public async Task Recipients_in_other_regions_are_retried_in_a_new_transaction()
+    {
+        await using var server = new FakeSmtpServer
+        {
+            RcptReply = a => a.StartsWith("mv-probe") ? "550 5.1.10 RecipientNotFound" : "250 2.1.5 Recipient OK",
+            RegionOf = a => a.StartsWith("eu") ? "EUR" : a.StartsWith("na") ? "NAM" : a.StartsWith("ap") ? "APC" : null
+        };
+        var service = CreateService(server, LoopbackMx("hotmail.test"));
+
+        var results = await VerifyAllAsync(service,
+            "eu1@hotmail.test", "na1@hotmail.test", "eu2@hotmail.test", "ap1@hotmail.test", "na2@hotmail.test");
+
+        Assert.Equal(1, server.Sessions);
+        Assert.Equal(2, server.RsetCount);
+        Assert.All(results.Values, r => Assert.True(r.IsVerified, r.EmailAddress + ": " + r.ErrorMessage));
+        Assert.All(results.Values, r => Assert.False(r.IsCatchAll));
+        Assert.Contains("Retrying in a new transaction", results["na1@hotmail.test"].SmtpLog);
+        Assert.DoesNotContain("Retrying in a new transaction", results["eu1@hotmail.test"].SmtpLog);
+    }
+
+    [Fact]
+    public async Task Transaction_split_that_makes_no_progress_stays_retryable()
+    {
+        await using var server = new FakeSmtpServer { RcptReply = _ => "452 4.5.3 Too many recipients" };
+        var service = CreateService(server, LoopbackMx("example.com"));
+
+        var results = await VerifyAllAsync(service, "a@example.com", "b@example.com");
+
+        Assert.Equal(0, server.RsetCount);
+        Assert.All(results.Values, r => Assert.True(r.IsRetryable));
+    }
+
+    [Fact]
+    public async Task Failed_reset_leaves_deferred_recipients_retryable_and_skips_catch_all_probe()
+    {
+        await using var server = new FakeSmtpServer
+        {
+            RcptReply = _ => "250 OK",
+            RegionOf = a => a.StartsWith("eu") ? "EUR" : "NAM",
+            RsetReply = "502 5.5.1 Command not implemented"
+        };
+        var service = CreateService(server, LoopbackMx("example.com"));
+
+        var results = await VerifyAllAsync(service, "eu1@example.com", "na1@example.com");
+
+        Assert.True(results["eu1@example.com"].IsVerified);
+        Assert.True(results["na1@example.com"].IsRetryable);
+        Assert.Contains("multiple regions", results["na1@example.com"].ErrorMessage);
+        Assert.DoesNotContain(server.RcptCommands, a => a.StartsWith("mv-probe-"));
+    }
+
+    [Fact]
     public async Task Catch_all_domain_is_flagged_at_risk()
     {
         await using var server = new FakeSmtpServer { RcptReply = _ => "250 OK" };

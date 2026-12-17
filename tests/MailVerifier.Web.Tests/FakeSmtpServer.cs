@@ -19,7 +19,20 @@ public sealed class FakeSmtpServer : IAsyncDisposable
     /// <summary>Close the connection after this many RCPTs in a session (after sending 421). 0 = never.</summary>
     public int CloseAfterRcpts { get; set; }
 
+    /// <summary>
+    /// Mailbox region for an address, or null for none. Like Exchange Online, a recipient in a different region
+    /// from the first one accepted in the transaction gets 452 4.5.3 "Recipients belong to multiple regions".
+    /// </summary>
+    public Func<string, string?>? RegionOf { get; set; }
+
+    /// <summary>Reply to RSET.</summary>
+    public string RsetReply { get; set; } = "250 2.0.0 Resetting";
+
     public ConcurrentQueue<string> RcptCommands { get; } = new();
+
+    public int RsetCount => _rsets;
+
+    private int _rsets;
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
@@ -58,6 +71,7 @@ public sealed class FakeSmtpServer : IAsyncDisposable
             var reader = new StreamReader(stream, Encoding.ASCII);
             var writer = new StreamWriter(stream, Encoding.ASCII) { AutoFlush = true, NewLine = "\r\n" };
             var rcpts = 0;
+            string? transactionRegion = null;
 
             try
             {
@@ -72,7 +86,14 @@ public sealed class FakeSmtpServer : IAsyncDisposable
                     }
                     else if (upper.StartsWith("MAIL FROM"))
                     {
+                        transactionRegion = null;
                         await writer.WriteLineAsync("250 OK");
+                    }
+                    else if (upper.StartsWith("RSET"))
+                    {
+                        Interlocked.Increment(ref _rsets);
+                        transactionRegion = null;
+                        await writer.WriteLineAsync(RsetReply);
                     }
                     else if (upper.StartsWith("RCPT TO"))
                     {
@@ -85,7 +106,18 @@ public sealed class FakeSmtpServer : IAsyncDisposable
                         rcpts++;
                         var address = line[(line.IndexOf('<') + 1)..line.LastIndexOf('>')];
                         RcptCommands.Enqueue(address);
-                        await writer.WriteLineAsync(RcptReply(address));
+
+                        var region = RegionOf?.Invoke(address);
+                        if (region != null && transactionRegion != null && region != transactionRegion)
+                        {
+                            await writer.WriteLineAsync("452 4.5.3 Recipients belong to multiple regions ATTR38 [fake.test]");
+                            continue;
+                        }
+
+                        var reply = RcptReply(address);
+                        if (region != null && reply.StartsWith('2'))
+                            transactionRegion ??= region;
+                        await writer.WriteLineAsync(reply);
                     }
                     else if (upper.StartsWith("QUIT"))
                     {

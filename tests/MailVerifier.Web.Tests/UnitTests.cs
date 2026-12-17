@@ -106,6 +106,18 @@ public class RcptReplyTests
     }
 }
 
+public class TransactionSplitReplyTests
+{
+    [Theory]
+    [InlineData(452, "452 4.5.3 Recipients belong to multiple regions ATTR38", true)]
+    [InlineData(452, "452 4.5.3 Error: too many recipients", true)]
+    [InlineData(452, "452 4.2.2 Mailbox full", false)]
+    [InlineData(450, "450 4.5.3 odd", false)]
+    [InlineData(550, "550 5.1.1 No such user", false)]
+    public void Detects_replies_that_need_a_new_transaction(int code, string text, bool expected) =>
+        Assert.Equal(expected, EmailVerificationService.IsTransactionSplitReply(new SmtpReply(code, text)));
+}
+
 public class UserAccessTests
 {
     private static ClaimsPrincipal Principal(params Claim[] claims) => new(new ClaimsIdentity(claims, "test"));
