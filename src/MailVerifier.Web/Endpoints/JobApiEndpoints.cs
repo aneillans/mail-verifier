@@ -60,6 +60,7 @@ public static class JobApiEndpoints
                     s.Result.IsCommonMailbox,
                     s.Result.IsCatchAll,
                     s.Result.IsAtRisk,
+                    s.Result.AtRiskReasons,
                     s.Result.IsPotentialSoftFailure,
                     s.Result.SoftFailureNote,
                     s.Result.IsRetryable,

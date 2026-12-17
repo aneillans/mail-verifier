@@ -24,8 +24,9 @@ var exceptionlessServerUrl = builder.Configuration["Exceptionless:ServerUrl"]
     ?? Environment.GetEnvironmentVariable("EXCEPTIONLESS_SERVER_URL");
 var exceptionlessEnabled = !string.IsNullOrWhiteSpace(exceptionlessApiKey);
 
-VerificationResult.ConfigureAdditionalCommonMailboxNames(
-    builder.Configuration.GetSection("Verification:AdditionalCommonMailboxNames").Get<string[]>());
+AtRiskRules.Configure(
+    builder.Configuration.GetSection("Verification:AdditionalCommonMailboxNames").Get<string[]>(),
+    builder.Configuration.GetSection("Verification:AdditionalNeverSendDomains").Get<string[]>());
 
 builder.Services.AddRazorPages(options =>
 {
