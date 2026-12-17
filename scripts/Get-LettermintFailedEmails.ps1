@@ -1,4 +1,18 @@
 #!/usr/bin/env pwsh
+<#
+.SYNOPSIS
+Downloads failed and bounced messages from Lettermint for the Soft Failures upload.
+
+.DESCRIPTION
+With a .csv OutputPath the file has one row per To recipient and the columns the Admin > Soft Failures
+upload reads: email, delivered, response, code. delivered is 1 for delivered, opened and clicked messages
+(which clears an earlier failure on upload) and 0 for everything else. response and code carry the
+Lettermint status; the message list has no bounce text, and fetching it would cost one request per message.
+Any other extension writes the message records as JSON.
+
+.EXAMPLE
+pwsh -File scripts/Get-LettermintFailedEmails.ps1 -TeamToken $token -FromDate 2026-12-01 -OutputPath lettermint-failed.csv
+#>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -11,7 +25,7 @@ param(
 
     # One or more statuses to pull from message activity.
     [ValidateSet('pending', 'queued', 'suppressed', 'processed', 'delivered', 'opened', 'clicked', 'soft_bounced', 'hard_bounced', 'spam_complaint', 'failed', 'blocked', 'policy_rejected', 'unsubscribed')]
-    [string[]]$Statuses = @('failed'),
+    [string[]]$Statuses = @('failed', 'hard_bounced', 'soft_bounced', 'blocked', 'policy_rejected', 'spam_complaint', 'suppressed'),
 
     [ValidateSet('inbound', 'outbound')]
     [string]$Type = 'outbound',
@@ -54,6 +68,21 @@ function New-QueryString {
     return ($pairs -join '&')
 }
 
+$DeliveredStatuses = @('delivered', 'opened', 'clicked')
+
+function Get-RecipientEmails {
+    param(
+        [AllowNull()]
+        [object]$Recipients
+    )
+
+    if ($null -eq $Recipients) {
+        return @()
+    }
+
+    return @($Recipients | ForEach-Object { $_.email } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+}
+
 function Join-RecipientEmails {
     param(
         [AllowNull()]
@@ -64,8 +93,7 @@ function Join-RecipientEmails {
         return ''
     }
 
-    $emails = @($Recipients | ForEach-Object { $_.email } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    return ($emails -join ';')
+    return ((Get-RecipientEmails -Recipients $Recipients) -join ';')
 }
 
 function Invoke-LettermintGet {
@@ -172,7 +200,7 @@ foreach ($status in $Statuses) {
 $results = @($messagesById.Values)
 
 # Keep newest first if created_at is populated.
-$results = $results | Sort-Object -Property created_at -Descending
+$results = @($results | Sort-Object -Property created_at -Descending)
 
 if ($PSBoundParameters.ContainsKey('OutputPath')) {
     $outputDir = Split-Path -Path $OutputPath -Parent
@@ -181,13 +209,33 @@ if ($PSBoundParameters.ContainsKey('OutputPath')) {
     }
 
     if ([IO.Path]::GetExtension($OutputPath).ToLowerInvariant() -eq '.csv') {
-        $results | Export-Csv -Path $OutputPath -NoTypeInformation
+        $rows = foreach ($message in $results) {
+            $delivered = if ($DeliveredStatuses -contains [string]$message.status) { 1 } else { 0 }
+            foreach ($email in ([string]$message.to_emails -split ';')) {
+                if ([string]::IsNullOrWhiteSpace($email)) {
+                    continue
+                }
+
+                [pscustomobject]@{
+                    email      = $email.Trim()
+                    delivered  = $delivered
+                    response   = "Lettermint: $($message.status)"
+                    code       = $message.status
+                    message_id = $message.id
+                    subject    = $message.subject
+                    created_at = if ($message.created_at -is [DateTime]) { $message.created_at.ToUniversalTime().ToString('o') } else { $message.created_at }
+                }
+            }
+        }
+
+        $rows = @($rows)
+        $rows | Export-Csv -Path $OutputPath
+        Write-Host "Wrote $($rows.Count) recipient row(s) from $($results.Count) message(s) to $OutputPath"
     }
     else {
         $results | ConvertTo-Json -Depth 8 | Set-Content -Path $OutputPath
+        Write-Host "Wrote $($results.Count) message(s) to $OutputPath"
     }
-
-    Write-Host "Wrote $($results.Count) message(s) to $OutputPath"
 }
 else {
     $results

@@ -106,6 +106,9 @@ public static partial class AtRiskRules
                 reasons.Add("Test address");
         }
 
+        if (LooksLikeWebsite(lower))
+            reasons.Add("Scraped address (website in name)");
+
         var mash = FindKeyboardMash(lower);
         if (mash != null)
             reasons.Add($"Keyboard mash ({mash})");
@@ -150,6 +153,10 @@ public static partial class AtRiskRules
 
         return remaining.Contains("test", StringComparison.Ordinal);
     }
+
+    /// <summary>The local part is a web address, such as "www.NAME.com@DOMAIN": a scraper took a URL for a
+    /// mailbox name. ".cn" is left out because short pinyin parts ending ".cn" occur in real addresses.</summary>
+    internal static bool LooksLikeWebsite(string local) => WebsiteLocalPart().IsMatch(local);
 
     internal static string? FindKeyboardMash(string local)
     {
@@ -197,6 +204,9 @@ public static partial class AtRiskRules
 
     [GeneratedRegex(@"[.\-_+]")]
     private static partial Regex Separators();
+
+    [GeneratedRegex(@"^www[.\-_]|\.(com|net|org|info|biz)(\.|$)")]
+    private static partial Regex WebsiteLocalPart();
 
     [GeneratedRegex(@"[^a-z]+")]
     private static partial Regex TokenSplit();
