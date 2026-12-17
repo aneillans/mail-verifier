@@ -5,42 +5,6 @@ namespace MailVerifier.Web.Models;
 
 public class VerificationResult
 {
-    private static readonly HashSet<string> CommonMailboxNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "abuse",
-        "admin",
-        "accounts",
-        "billing",
-        "careers",
-        "compliance",
-        "contact",
-        "customerservice",
-        "enquiries",
-        "enquiry",
-        "hello",
-        "help",
-        "hr",
-        "info",
-        "inquiries",
-        "inquiry",
-        "jobs",
-        "mail",
-        "marketing",
-        "office",
-        "postmaster",
-        "press",
-        "privacy",
-        "sales",
-        "security",
-        "service",
-        "support",
-        "team",
-        "webmaster",
-        "whois"
-    };
-
-    private static HashSet<string> AdditionalCommonMailboxNames = new(StringComparer.OrdinalIgnoreCase);
-
     public int Id { get; set; }
 
     public int JobId { get; set; }
@@ -93,44 +57,34 @@ public class VerificationResult
     public bool IsVerified =>
         DomainExists && HasMxRecords && MailboxExists && string.IsNullOrWhiteSpace(ErrorMessage);
 
-    public static void ConfigureAdditionalCommonMailboxNames(IEnumerable<string>? names)
-    {
-        var normalized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        if (names != null)
-        {
-            foreach (var name in names)
-            {
-                if (string.IsNullOrWhiteSpace(name))
-                    continue;
-
-                normalized.Add(name.Trim());
-            }
-        }
-
-        AdditionalCommonMailboxNames = normalized;
-    }
-
+    /// <summary>The local part is exactly a role mailbox name (abuse, info, postmaster, ...).</summary>
     [NotMapped]
-    public bool IsCommonMailbox
+    public bool IsCommonMailbox => AtRiskRules.IsRoleMailbox(EmailAddress);
+
+    /// <summary>Why the address itself is risky (never-send domain, trap or role name, test address,
+    /// keyboard mash), regardless of the SMTP result.</summary>
+    [NotMapped]
+    public IReadOnlyList<string> AddressRiskReasons => AtRiskRules.GetAddressReasons(EmailAddress);
+
+    /// <summary>Every reason this result is flagged, for display. Address reasons are listed even when the
+    /// mailbox didn't verify; they only make the result "at risk" when it did.</summary>
+    [NotMapped]
+    public IReadOnlyList<string> AtRiskReasons
     {
         get
         {
-            if (string.IsNullOrWhiteSpace(EmailAddress))
-                return false;
-
-            var atIndex = EmailAddress.IndexOf('@');
-            if (atIndex <= 0)
-                return false;
-
-            var localPart = EmailAddress[..atIndex].Trim();
-            return localPart.Length > 0
-                && (CommonMailboxNames.Contains(localPart) || AdditionalCommonMailboxNames.Contains(localPart));
+            var reasons = new List<string>();
+            if (IsPotentialSoftFailure)
+                reasons.Add(string.IsNullOrWhiteSpace(SoftFailureNote) ? "Soft-failure list match" : $"Soft-failure list match: {SoftFailureNote}");
+            if (IsCatchAll)
+                reasons.Add("Catch-all domain");
+            reasons.AddRange(AddressRiskReasons);
+            return reasons;
         }
     }
 
     [NotMapped]
-    public bool IsAtRisk => (IsVerified && (IsCommonMailbox || IsCatchAll)) || IsPotentialSoftFailure;
+    public bool IsAtRisk => (IsVerified && (IsCatchAll || AddressRiskReasons.Count > 0)) || IsPotentialSoftFailure;
 
     [NotMapped]
     public bool IsInvalidMailbox =>
