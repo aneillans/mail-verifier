@@ -89,6 +89,22 @@ public class JobsIndexModel : PageModel
         return RedirectToPage();
     }
 
+    public async Task<IActionResult> OnPostResumeJobAsync(int id)
+    {
+        var job = await _db.VerificationJobs
+            .AsNoTracking()
+            .AccessibleTo(User)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
+        if (job == null)
+            return NotFound();
+
+        Message = await _queue.TryResumeAsync(_db, job.Id)
+            ? $"Job #{job.Id} has been resumed; addresses that already have a result are skipped"
+            : $"Cannot resume a job with status '{job.Status}'";
+        return RedirectToPage();
+    }
+
     public async Task<IActionResult> OnPostRestartJobAsync(int id)
     {
         var job = await _db.VerificationJobs
